@@ -1,0 +1,138 @@
+const TARGET_EMAIL = "user@example.com";
+const ME = Session.getActiveUser().getEmail();
+const props = PropertiesService.getScriptProperties();
+
+function startTransfer() {
+  props.setProperty("pendingFolders", JSON.stringify(["root"]));
+  props.setProperty("processedFiles", "0");
+  props.setProperty("processedFolders", "0");
+  props.setProperty("errors", JSON.stringify([]));
+
+  Logger.log("Starting Drive transfer to " + TARGET_EMAIL);
+  processPendingFolders();
+}
+
+function resumeTransfer() {
+  const pending = JSON.parse(props.getProperty("pendingFolders") || "[]");
+  if (pending.length === 0) {
+    Logger.log("No pending folders found. Transfer may already be complete.");
+    Logger.log("Run verifyTransfer() for a summary.");
+    return;
+  }
+  Logger.log("Resuming transfer. Folders remaining in queue: " + pending.length);
+  processPendingFolders();
+}
+
+function processPendingFolders() {
+  const startTime = Date.now();
+  const TIME_LIMIT_MS = 5 * 60 * 1000; // Stop after 5 min to avoid timeout
+
+  let pending = JSON.parse(props.getProperty("pendingFolders") || "[]");
+
+  while (pending.length > 0) {
+    if (Date.now() - startTime > TIME_LIMIT_MS) {
+      Logger.log("Approaching time limit — saving state. Run resumeTransfer() to continue.");
+      props.setProperty("pendingFolders", JSON.stringify(pending));
+      return;
+    }
+
+    const entry   = pending.shift();           // { sourceFolderId, targetFolderId } or "root"
+    const isRoot  = entry === "root";
+    const sourceFolderId = isRoot ? null : entry.sourceFolderId;
+    const targetFolderId = isRoot ? null : entry.targetFolderId;
+
+    const sourceFolder = isRoot
+      ? DriveApp.getRootFolder()
+      : DriveApp.getFolderById(sourceFolderId);
+
+    const files = sourceFolder.getFiles();
+    while (files.hasNext()) {
+      const file = files.next();
+      try {
+        transferFile(file, targetFolderId, isRoot);
+        incrementCounter("processedFiles");
+      } catch (e) {
+        recordError("File '" + file.getName() + "' (" + file.getId() + "): " + e.message);
+      }
+    }
+
+    const subFolders = sourceFolder.getFolders();
+    while (subFolders.hasNext()) {
+      const sub = subFolders.next();
+      try {
+        const newFolderId = transferFolder(sub, targetFolderId, isRoot);
+        pending.push({ sourceFolderId: sub.getId(), targetFolderId: newFolderId });
+        incrementCounter("processedFolders");
+      } catch (e) {
+        recordError("Folder '" + sub.getName() + "' (" + sub.getId() + "): " + e.message);
+      }
+    }
+  }
+
+  props.setProperty("pendingFolders", JSON.stringify([]));
+  Logger.log("All folders processed!");
+  verifyTransfer();
+}
+
+function transferFolder(folder, parentTargetFolderId, parentIsRoot) {
+  let newFolder;
+
+  if (parentIsRoot || !parentTargetFolderId) {
+    newFolder = DriveApp.createFolder(folder.getName());
+  } else {
+    const parentFolder = DriveApp.getFolderById(parentTargetFolderId);
+    newFolder = parentFolder.createFolder(folder.getName());
+  }
+
+  newFolder.addEditor(TARGET_EMAIL);
+  newFolder.setOwner(TARGET_EMAIL);
+
+  try {
+    newFolder.removeEditor(ME);
+  } catch (e) {
+    
+  }
+
+  return newFolder.getId();
+}
+
+function transferFile(file, parentTargetFolderId, parentIsRoot) {
+  let newFile;
+  if (parentIsRoot || !parentTargetFolderId) {
+    newFile = file.makeCopy(file.getName());
+  } else {
+    const targetFolder = DriveApp.getFolderById(parentTargetFolderId);
+    newFile = file.makeCopy(file.getName(), targetFolder);
+  }
+
+  newFile.addEditor(TARGET_EMAIL);
+  newFile.setOwner(TARGET_EMAIL);
+
+  try {
+    newFile.removeEditor(ME);
+  } catch (e) {
+
+  }
+}
+
+
+function incrementCounter(key) {
+  const current = parseInt(props.getProperty(key) || "0", 10);
+  props.setProperty(key, String(current + 1));
+}
+
+function recordError(msg) {
+  const errors = JSON.parse(props.getProperty("errors") || "[]");
+  errors.push(msg);
+  props.setProperty("errors", JSON.stringify(errors));
+  Logger.log("ERROR: " + msg);
+}
+
+2
+sjgarbagereg
+OP •
+18m ago
+• Edited 1m ago
+
+thanks for the suggestion but I’ve never used scripts before and I’m not comfortable doing so. I was hoping for a non-programming solution that the average user would be able to do. I will download this and experiment with it once I get some more experience. Thx again for the suggestion.
+1
