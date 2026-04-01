@@ -127,12 +127,3 @@ function recordError(msg) {
   props.setProperty("errors", JSON.stringify(errors));
   Logger.log("ERROR: " + msg);
 }
-
-2
-sjgarbagereg
-OP •
-18m ago
-• Edited 1m ago
-
-thanks for the suggestion but I’ve never used scripts before and I’m not comfortable doing so. I was hoping for a non-programming solution that the average user would be able to do. I will download this and experiment with it once I get some more experience. Thx again for the suggestion.
-1
